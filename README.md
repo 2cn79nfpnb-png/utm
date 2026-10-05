@@ -142,3 +142,9 @@ npm run dist:win
 ## 🖼️ 效果预览
 
 ![Windows Server 在 UTM-Windows 中运行](./screenshots/windows-server.png)
+
+## 📮 联系作者
+
+有 bug、建议、或者想聊聊这个项目?发邮件到 **augus_1314@outlook.com**。
+
+> 作者是一名学生,课余时间维护这个项目,回复和 debug 可能不及时,请多包涵。提交 issue 时尽量附上复现步骤、错误日志(QEMU 命令行 + 退出码)和你的环境(Windows 版本 / QEMU 版本 / 加速方式 WHPX-TCG-KVM)。
