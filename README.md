@@ -138,3 +138,7 @@ npm run dist:win
 - [UTM](https://mac.getutm.app/) — 原始 macOS/iOS 虚拟机应用,本项目参考了其 VM 配置格式与产品理念
 - [QEMU](https://www.qemu.org/) — 强大的通用机器模拟器,没有它就没有这个项目
 - [noVNC](https://novnc.com/) — 让 VNC 显示能跑在浏览器里
+
+## 🖼️ 效果预览
+
+![Windows Server 在 UTM-Windows 中运行](./screenshots/windows-server.png)
