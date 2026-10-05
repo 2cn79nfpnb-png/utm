@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>UTM - VM 显示</title>
+  <style>
+    :root {
+      --bg: #1e1e1e; --bg-elev: #2a2a2a; --border: #3a3a3a;
+      --accent: #34c759; --danger: #ff453a; --warning: #ff9f0a;
+      --info: #0a84ff; --text: #e8e8e8; --text-secondary: #a8a8a8;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      height: 100%; overflow: hidden; background: #000; color: var(--text);
+      font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-size: 13px; user-select: none;
+    }
+    .toolbar {
+      height: 40px; background: var(--bg-elev);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; padding: 0 12px; gap: 6px;
+    }
+    .toolbar .title {
+      font-weight: 600; margin-right: auto;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      max-width: 300px;
+    }
+    .btn {
+      height: 28px; padding: 0 12px;
+      background: var(--bg-elev); border: 1px solid var(--border);
+      color: var(--text); border-radius: 4px; cursor: pointer;
+      font-size: 12px; display: inline-flex; align-items: center; gap: 4px;
+      transition: all 0.15s;
+    }
+    .btn:hover { background: #353535; border-color: #4a4a4a; }
+    .btn:active { transform: scale(0.96); }
+    .btn.danger { color: var(--danger); }
+    .btn.danger:hover { background: var(--danger); color: white; border-color: var(--danger); }
+    .btn.warn { color: var(--warning); }
+    .btn.active { background: var(--accent); color: white; border-color: var(--accent); }
+    .toolbar-sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+
+    #display {
+      width: 100%; height: calc(100vh - 40px);
+      background: #000; position: relative; overflow: hidden;
+    }
+    #display canvas { display: block; margin: 0 auto; }
+
+    .connecting {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      color: var(--text-secondary); font-size: 14px;
+      display: flex; flex-direction: column; align-items: center; gap: 16px;
+      text-align: center;
+    }
+    .connecting .spinner {
+      width: 36px; height: 36px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    .connecting .vm-name { font-size: 18px; color: var(--text); font-weight: 500; }
+    .connecting .hint { font-size: 12px; color: var(--text-secondary); max-width: 320px; line-height: 1.6; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .status-bar {
+      position: absolute; bottom: 0; left: 0; right: 0;
+      background: rgba(0,0,0,0.75);
+      padding: 4px 12px; font-size: 11px;
+      color: var(--text-secondary);
+      display: flex; gap: 16px; align-items: center;
+      backdrop-filter: blur(8px);
+      transition: opacity 0.3s;
+    }
+    .status-bar.hidden { opacity: 0; pointer-events: none; }
+    .status-bar .stat { display: flex; align-items: center; gap: 4px; }
+    .status-bar .stat .label { color: var(--text-secondary); }
+    .status-bar .stat .value { color: var(--text); font-weight: 500; }
+    .status-bar .dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--accent); animation: pulse 2s infinite;
+    }
+    .status-bar .dot.paused { background: var(--warning); animation: none; }
+    .status-bar .dot.disconnected { background: var(--danger); animation: none; }
+    .status-bar .latency { color: var(--text-tertiary); }
+    .status-bar .latency.good { color: var(--accent); }
+    .status-bar .latency.ok { color: var(--warning); }
+    .status-bar .latency.bad { color: var(--danger); }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+    .error-overlay {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      color: var(--danger); font-size: 14px;
+      display: flex; flex-direction: column; align-items: center; gap: 12px;
+      text-align: center; max-width: 400px;
+    }
+    .error-overlay .icon { font-size: 48px; }
+    .error-overlay .msg { color: var(--text); font-size: 16px; font-weight: 500; }
+    .error-overlay .detail { color: var(--text-secondary); font-size: 12px; }
+
+    /* 关机/电源状态覆盖层 */
+    .power-overlay {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      color: var(--text); font-size: 14px;
+      display: flex; flex-direction: column; align-items: center; gap: 16px;
+      text-align: center; z-index: 250;
+    }
+    .power-overlay .power-icon { font-size: 56px; }
+    .power-overlay .power-msg { font-size: 18px; font-weight: 500; }
+    .power-overlay .power-detail { font-size: 12px; color: var(--text-secondary); max-width: 320px; line-height: 1.6; }
+    .power-overlay .power-spinner {
+      width: 32px; height: 32px;
+      border: 3px solid var(--border);
+      border-top-color: var(--warning);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    .ctrl-alt-del {
+      position: absolute; bottom: 32px; right: 12px;
+      opacity: 0; transition: opacity 0.3s;
+    }
+    #display:hover .ctrl-alt-del { opacity: 1; }
+
+    /* 剪贴板面板 */
+    .clipboard-panel {
+      position: absolute; top: 12px; right: 12px;
+      width: 280px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+      z-index: 100;
+      display: none;
+      flex-direction: column;
+    }
+    .clipboard-panel.visible { display: flex; }
+    .clipboard-header {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; font-weight: 600;
+    }
+    .clipboard-body { padding: 12px; }
+    .clipboard-body textarea {
+      width: 100%; min-height: 100px;
+      background: var(--bg); border: 1px solid var(--border);
+      color: var(--text); border-radius: 4px;
+      padding: 8px; font-size: 12px;
+      resize: vertical; outline: none;
+      user-select: text;
+    }
+    .clipboard-body textarea:focus { border-color: var(--accent); }
+    .clipboard-footer {
+      padding: 8px 12px;
+      border-top: 1px solid var(--border);
+      display: flex; gap: 8px; justify-content: flex-end;
+    }
+    .clipboard-hint {
+      font-size: 10px; color: var(--text-tertiary);
+      padding: 0 12px 8px;
+    }
+
+    /* 快捷键帮助覆盖层 */
+    .help-overlay {
+      position: absolute; inset: 0;
+      background: rgba(0,0,0,0.7);
+      backdrop-filter: blur(4px);
+      z-index: 200;
+      display: none;
+      align-items: center; justify-content: center;
+    }
+    .help-overlay.visible { display: flex; }
+    .help-content {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 24px;
+      max-width: 460px;
+      width: 90%;
+    }
+    .help-title {
+      font-size: 16px; font-weight: 600; margin-bottom: 16px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .help-list {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px;
+    }
+    .help-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 6px 0; font-size: 12px;
+    }
+    .help-item .desc { color: var(--text-secondary); }
+    .help-item kbd {
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: 3px; padding: 2px 8px;
+      font-size: 11px; font-family: "Consolas", monospace;
+    }
+
+    /* 截图闪光效果 */
+    .screenshot-flash {
+      position: absolute; inset: 0;
+      background: white;
+      z-index: 300;
+      pointer-events: none;
+      animation: flash 0.2s ease-out;
+    }
+    @keyframes flash {
+      0% { opacity: 0.8; }
+      100% { opacity: 0; }
+    }
+
+    /* QEMU 监视器面板 */
+    .vm-monitor-panel {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 240px;
+      background: rgba(20, 20, 20, 0.95);
+      border-top: 1px solid var(--border);
+      z-index: 150;
+      display: none;
+      flex-direction: column;
+      backdrop-filter: blur(8px);
+    }
+    .vm-monitor-panel.visible { display: flex; }
+    .vm-monitor-header {
+      padding: 6px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .vm-monitor-output {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 12px;
+      font-family: "Consolas", monospace;
+      font-size: 11px;
+      color: #00ff88;
+      white-space: pre-wrap;
+      word-break: break-all;
+      line-height: 1.5;
+    }
+    .vm-monitor-input-row {
+      display: flex;
+      padding: 6px 12px;
+      gap: 4px;
+      border-top: 1px solid var(--border);
+    }
+    .vm-monitor-input-row input {
+      flex: 1;
+      height: 26px;
+      padding: 0 8px;
+      background: #0d0d0d;
+      border: 1px solid var(--border);
+      color: #00ff88;
+      border-radius: 3px;
+      font-size: 11px;
+      font-family: "Consolas", monospace;
+      outline: none;
+    }
+    .vm-monitor-input-row input:focus { border-color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <div class="title" id="vmTitle">UTM</div>
+    <button class="btn warn" id="btnPause" title="暂停/恢复">⏸</button>
+    <button class="btn" id="btnReset" title="重启">🔄</button>
+    <button class="btn" id="btnShutdown" title="优雅关机">⏻</button>
+    <button class="btn danger" id="btnStop" title="强制停止">⛔</button>
+    <div class="toolbar-sep"></div>
+    <button class="btn" id="btnClipboard" title="剪贴板同步">📋</button>
+    <button class="btn" id="btnScreenshot" title="截图">📸</button>
+    <button class="btn" id="btnMonitor" title="QEMU 监视器 (M)">🖥</button>
+    <button class="btn" id="btnFullscreen" title="全屏">⛶</button>
+    <button class="btn" id="btnScale" title="缩放模式">📐</button>
+    <button class="btn" id="btnHelp" title="快捷键帮助 (?)">?</button>
+  </div>
+  <div id="display">
+    <div class="connecting" id="connecting">
+      <div class="spinner"></div>
+      <div class="vm-name" id="vmNameText">正在连接...</div>
+      <div class="hint" id="connectHint">正在建立 VNC 连接,请稍候</div>
+    </div>
+    <div class="status-bar hidden" id="statusBar">
+      <div class="stat"><span class="dot" id="connDot"></span><span class="value" id="connState">连接中</span></div>
+      <div class="stat"><span class="label">CPU:</span><span class="value" id="statCpu">-</span></div>
+      <div class="stat"><span class="label">内存:</span><span class="value" id="statMem">-</span></div>
+      <div class="stat"><span class="label">分辨率:</span><span class="value" id="statRes">-</span></div>
+      <div class="stat"><span class="label">延迟:</span><span class="value latency" id="statLatency">-</span></div>
+    </div>
+    <button class="btn ctrl-alt-del" id="btnCad" title="发送 Ctrl+Alt+Del">Ctrl+Alt+Del</button>
+
+    <!-- 剪贴板面板 -->
+    <div class="clipboard-panel" id="clipboardPanel">
+      <div class="clipboard-header">
+        <span>剪贴板同步</span>
+        <button class="btn" id="btnClipClose" style="height:20px;padding:0 8px;font-size:11px">✕</button>
+      </div>
+      <div class="clipboard-body">
+        <textarea id="clipboardText" placeholder="在此输入文本,点击发送将同步到虚拟机剪贴板..."></textarea>
+      </div>
+      <div class="clipboard-hint">虚拟机中的剪贴板内容将自动显示在此处</div>
+      <div class="clipboard-footer">
+        <button class="btn" id="btnClipSend" style="height:24px;font-size:11px">发送到虚拟机</button>
+      </div>
+    </div>
+
+    <!-- 快捷键帮助 -->
+    <div class="help-overlay" id="helpOverlay">
+      <div class="help-content">
+        <div class="help-title">
+          <span>快捷键</span>
+          <button class="btn" id="btnHelpClose" style="height:20px;padding:0 8px;font-size:11px">✕</button>
+        </div>
+        <div class="help-list">
+          <div class="help-item"><span class="desc">全屏切换</span><kbd>F11</kbd></div>
+          <div class="help-item"><span class="desc">缩放模式</span><kbd>S</kbd></div>
+          <div class="help-item"><span class="desc">暂停/恢复</span><kbd>P</kbd></div>
+          <div class="help-item"><span class="desc">截图</span><kbd>Ctrl+S</kbd></div>
+          <div class="help-item"><span class="desc">剪贴板</span><kbd>C</kbd></div>
+          <div class="help-item"><span class="desc">监视器</span><kbd>M</kbd></div>
+          <div class="help-item"><span class="desc">Ctrl+Alt+Del</span><kbd>Del</kbd></div>
+          <div class="help-item"><span class="desc">帮助</span><kbd>?</kbd></div>
+          <div class="help-item"><span class="desc">关闭弹窗</span><kbd>Esc</kbd></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- QEMU 监视器面板 -->
+    <div class="vm-monitor-panel" id="monitorPanel">
+      <div class="vm-monitor-header">
+        <span>🖥 QEMU 监视器</span>
+        <div style="display:flex;gap:4px">
+          <button class="btn" id="btnMonitorClear" style="height:20px;padding:0 8px;font-size:11px">清屏</button>
+          <button class="btn" id="btnMonitorPanelClose" style="height:20px;padding:0 8px;font-size:11px">✕</button>
+        </div>
+      </div>
+      <div class="vm-monitor-output" id="monitorPanelOutput"></div>
+      <div class="vm-monitor-input-row">
+        <input type="text" id="monitorPanelInput" placeholder="(qemu) 输入命令..." />
+        <button class="btn" id="btnMonitorSend" style="height:26px;padding:0 10px;font-size:11px">发送</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // noVNC 代码由主进程通过 executeJavaScript 注入,window.RFB 将在注入后可用
+    // 渲染进程等待 'novnc:ready' 信号后再开始连接
+
+    const params = window.vmApi.getParams();
+    const wsPort = params.wsPort;
+    const vncPort = params.port;
+    const vmId = params.vmId;
+
+    document.getElementById('vmTitle').textContent = 'UTM - ' + (params.name || 'VM');
+    document.getElementById('vmNameText').textContent = params.name || '虚拟机';
+
+    let rfb = null;
+    let scaleMode = true;
+    let statsTimer = null;
+    let lastStatsTime = 0;
+
+    function connect() {
+      const RFB = window.RFB;
+      if (!RFB) {
+        showError('模块加载失败', 'noVNC (RFB) 未能加载,请检查 vendor/novnc.js 文件是否存在');
+        return;
+      }
+      const display = document.getElementById('display');
+      const wsUrl = `ws://127.0.0.1:${wsPort}`;
+
+      try {
+        rfb = new RFB(display, wsUrl, {
+          shared: false,
+          credentials: { password: '' }
+        });
+      } catch (e) {
+        showError('连接失败', e.message);
+        return;
+      }
+
+      rfb.scaleViewport = scaleMode;
+      rfb.resizeSession = false;
+      rfb.showDotCursor = true;
+
+      rfb.addEventListener('connect', () => {
+        document.getElementById('connecting').style.display = 'none';
+        document.getElementById('statusBar').classList.remove('hidden');
+        updateConnState('已连接');
+        startStatsPolling();
+      });
+
+      rfb.addEventListener('disconnect', (e) => {
+        stopStatsPolling();
+        if (e.detail.clean) {
+          updateConnState('已断开');
+          // 尝试重连
+          setTimeout(() => {
+            if (rfb === null) return;
+            document.getElementById('connecting').style.display = 'flex';
+            document.getElementById('vmNameText').textContent = '重新连接中...';
+            connect();
+          }, 2000);
+        } else {
+          showError('连接断开', 'VNC 连接意外断开,正在尝试重连...');
+          setTimeout(() => {
+            document.getElementById('connecting').style.display = 'flex';
+            document.getElementById('errorOverlay')?.remove();
+            connect();
+          }, 3000);
+        }
+      });
+
+      rfb.addEventListener('credentialsrequired', () => {
+        // QEMU VNC 默认无密码,但如果设置了密码则在此处理
+        rfb.sendCredentials({ password: '' });
+      });
+
+      rfb.addEventListener('securityfailure', (e) => {
+        showError('认证失败', e.detail.reason || 'VNC 认证失败');
+      });
+
+      rfb.addEventListener('desktopname', (e) => {
+        document.getElementById('vmTitle').textContent = `UTM - ${params.name} (${e.detail.name})`;
+      });
+
+      rfb.addEventListener('bell', () => {
+        // 系统铃声
+        if (navigator.vibrate) navigator.vibrate(100);
+      });
+
+      // 剪贴板接收:当虚拟机中复制内容时,更新剪贴板面板
+      rfb.addEventListener('clipboard', (e) => {
+        const clipPanel = document.getElementById('clipboardPanel');
+        const clipText = document.getElementById('clipboardText');
+        if (clipText) {
+          clipText.value = e.detail.text || '';
+          // 如果剪贴板面板可见,闪烁高亮
+          if (clipPanel.classList.contains('visible')) {
+            clipPanel.style.boxShadow = '0 0 0 2px var(--accent), 0 4px 16px rgba(0,0,0,0.5)';
+            setTimeout(() => { clipPanel.style.boxShadow = ''; }, 1000);
+          }
+        }
+        // 同时同步到系统剪贴板
+        if (navigator.clipboard && e.detail.text) {
+          navigator.clipboard.writeText(e.detail.text).catch(() => {});
+        }
+      });
+    }
+
+    function showError(msg, detail) {
+      const display = document.getElementById('display');
+      let overlay = document.getElementById('errorOverlay');
+      if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'errorOverlay';
+        overlay.className = 'error-overlay';
+        display.appendChild(overlay);
+      }
+      overlay.innerHTML = `
+        <div class="icon">⚠️</div>
+        <div class="msg">${escapeHtml(msg)}</div>
+        <div class="detail">${escapeHtml(detail || '')}</div>
+      `;
+      document.getElementById('connecting').style.display = 'none';
+    }
+
+    // ============================================================
+    // 电源状态覆盖层(关机/停止/重启时显示)
+    // ============================================================
+    function showPowerState(icon, msg, detail) {
+      const display = document.getElementById('display');
+      // 移除已有的电源覆盖层
+      const existing = document.querySelector('.power-overlay');
+      if (existing) existing.remove();
+      // 隐藏连接中提示
+      document.getElementById('connecting').style.display = 'none';
+      // 隐藏错误覆盖层
+      const errOverlay = document.getElementById('errorOverlay');
+      if (errOverlay) errOverlay.style.display = 'none';
+
+      const overlay = document.createElement('div');
+      overlay.className = 'power-overlay';
+      const isProgress = msg.includes('...') || msg.includes('正在');
+      overlay.innerHTML = `
+        ${isProgress ? '<div class="power-spinner"></div>' : `<div class="power-icon">${icon}</div>`}
+        <div class="power-msg">${escapeHtml(msg)}</div>
+        <div class="power-detail">${escapeHtml(detail || '')}</div>
+      `;
+      display.appendChild(overlay);
+    }
+
+    function updateConnState(state) {
+      document.getElementById('connState').textContent = state;
+      const dot = document.getElementById('connDot');
+      dot.className = 'dot';
+      if (state === '已断开' || state === '连接断开') dot.classList.add('disconnected');
+      else if (state === '已暂停') dot.classList.add('paused');
+    }
+
+    function startStatsPolling() {
+      stopStatsPolling();
+      statsTimer = setInterval(async () => {
+        if (!rfb) return;
+        const startTime = performance.now();
+        try {
+          const stats = await window.vmApi.control.stats(vmId);
+          const latency = Math.round(performance.now() - startTime);
+          updateLatency(latency);
+          if (stats) {
+            document.getElementById('statCpu').textContent = stats.cpu || '-';
+            document.getElementById('statMem').textContent = stats.memory || '-';
+            if (stats.resolution) {
+              document.getElementById('statRes').textContent = stats.resolution;
+            }
+          }
+        } catch (e) {
+          updateLatency(-1);
+        }
+      }, 3000);
+    }
+
+    function updateLatency(ms) {
+      const el = document.getElementById('statLatency');
+      if (ms < 0) {
+        el.textContent = '超时';
+        el.className = 'value latency bad';
+      } else if (ms < 100) {
+        el.textContent = `${ms}ms`;
+        el.className = 'value latency good';
+      } else if (ms < 500) {
+        el.textContent = `${ms}ms`;
+        el.className = 'value latency ok';
+      } else {
+        el.textContent = `${ms}ms`;
+        el.className = 'value latency bad';
+      }
+    }
+
+    function stopStatsPolling() {
+      if (statsTimer) { clearInterval(statsTimer); statsTimer = null; }
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+    }
+
+    // ============================================================
+    // 截图功能
+    // ============================================================
+    function takeScreenshot() {
+      const display = document.getElementById('display');
+      const canvas = display.querySelector('canvas');
+      if (!canvas) {
+        // 闪光提示但没有 canvas
+        flashScreen();
+        return;
+      }
+      try {
+        const dataUrl = canvas.toDataURL('image/png');
+        const link = document.createElement('a');
+        const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        link.download = `${params.name || 'vm'}-${ts}.png`;
+        link.href = dataUrl;
+        link.click();
+        flashScreen();
+      } catch (e) {
+        // canvas 可能有跨域限制,使用替代方法
+        flashScreen();
+      }
+    }
+
+    function flashScreen() {
+      const display = document.getElementById('display');
+      const flash = document.createElement('div');
+      flash.className = 'screenshot-flash';
+      display.appendChild(flash);
+      setTimeout(() => flash.remove(), 200);
+    }
+
+    // ============================================================
+    // 剪贴板面板
+    // ============================================================
+    function toggleClipboard() {
+      const panel = document.getElementById('clipboardPanel');
+      panel.classList.toggle('visible');
+    }
+
+    function sendClipboard() {
+      const text = document.getElementById('clipboardText').value;
+      if (!text) return;
+      // noVNC RFB 没有公开的剪贴板发送 API,
+      // 通过系统剪贴板同步,用户可在虚拟机中 Ctrl+V 粘贴
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(text).then(() => {
+          // 闪光提示
+          const panel = document.getElementById('clipboardPanel');
+          panel.style.boxShadow = '0 0 0 2px var(--accent), 0 4px 16px rgba(0,0,0,0.5)';
+          setTimeout(() => { panel.style.boxShadow = ''; }, 600);
+        }).catch(() => {});
+      }
+      // 尝试通过 RFB 内部协议发送 ClientCutText 消息
+      if (rfb) {
+        try {
+          // VNC ClientCutText 消息: type(6) + padding(3) + length(4) + text
+          const enc = new TextEncoder().encode(text);
+          const msg = new Uint8Array(8 + enc.length);
+          const view = new DataView(msg.buffer);
+          view.setUint8(0, 6);        // message type: ClientCutText
+          view.setUint8(1, 0);        // padding
+          view.setUint8(2, 0);
+          view.setUint8(3, 0);
+          view.setUint32(4, enc.length, false); // big-endian length
+          msg.set(enc, 8);
+          // 通过 RFB 内部 socket 发送
+          if (rfb._sock && rfb._sock._websocket) {
+            rfb._sock._websocket.send(msg);
+          } else if (rfb._rfb_connection && rfb._rfb_connection._sock) {
+            rfb._rfb_connection._sock.send(msg);
+          }
+        } catch (e) { /* 静默失败,已有系统剪贴板回退 */ }
+      }
+    }
+
+    // ============================================================
+    // 帮助覆盖层
+    // ============================================================
+    function toggleHelp() {
+      document.getElementById('helpOverlay').classList.toggle('visible');
+    }
+
+    // ============================================================
+    // QEMU 监视器面板
+    // ============================================================
+    function toggleMonitorPanel() {
+      const panel = document.getElementById('monitorPanel');
+      const wasVisible = panel.classList.contains('visible');
+      panel.classList.toggle('visible');
+      if (!wasVisible) {
+        const output = document.getElementById('monitorPanelOutput');
+        output.innerHTML = '<span style="color:var(--text-secondary)">QEMU 监视器已连接。输入命令开始交互。\n</span>';
+        document.getElementById('monitorPanelInput').focus();
+      }
+    }
+
+    async function sendMonitorPanelCommand(command) {
+      if (!command.trim()) return;
+      const output = document.getElementById('monitorPanelOutput');
+      // 显示命令
+      const cmdLine = document.createElement('div');
+      cmdLine.style.color = 'var(--warning)';
+      cmdLine.textContent = `(qemu) ${command}`;
+      output.appendChild(cmdLine);
+      output.scrollTop = output.scrollHeight;
+
+      try {
+        const result = await window.vmApi.control.monitorSend(vmId, command);
+        const outLine = document.createElement('div');
+        if (result.success) {
+          outLine.textContent = result.output || '(无输出)';
+        } else {
+          outLine.style.color = 'var(--danger)';
+          outLine.textContent = `错误: ${result.error}`;
+        }
+        output.appendChild(outLine);
+      } catch (e) {
+        const errLine = document.createElement('div');
+        errLine.style.color = 'var(--danger)';
+        errLine.textContent = `通信失败: ${e.message}`;
+        output.appendChild(errLine);
+      }
+      output.scrollTop = output.scrollHeight;
+    }
+
+    // ============================================================
+    // 工具栏按钮
+    // ============================================================
+    document.getElementById('btnPause').onclick = async () => {
+      const status = await window.vmApi.control.status(vmId);
+      if (status.state === 'paused') {
+        await window.vmApi.control.resume(vmId);
+        document.getElementById('btnPause').textContent = '⏸';
+        document.getElementById('btnPause').classList.remove('active');
+        updateConnState('已连接');
+      } else {
+        await window.vmApi.control.pause(vmId);
+        document.getElementById('btnPause').textContent = '▶';
+        document.getElementById('btnPause').classList.add('active');
+        updateConnState('已暂停');
+      }
+    };
+
+    document.getElementById('btnReset').onclick = async () => {
+      if (confirm('确定要重启虚拟机吗?')) {
+        showPowerState('🔄', '正在重启...', '虚拟机正在重启,请稍候');
+        await window.vmApi.control.reset(vmId);
+        // 重启后恢复显示
+        setTimeout(() => {
+          const overlay = document.querySelector('.power-overlay');
+          if (overlay) overlay.remove();
+          document.getElementById('connecting').style.display = 'flex';
+          document.getElementById('vmNameText').textContent = '重启中...';
+        }, 3000);
+      }
+    };
+
+    document.getElementById('btnShutdown').onclick = async () => {
+      if (confirm('确定要优雅关机吗?等同按 ACPI 电源按钮')) {
+        showPowerState('⏻', '正在关机...', '已发送 ACPI 关机指令,等待虚拟机响应');
+        stopStatsPolling();
+        updateConnState('正在关机');
+        const result = await window.vmApi.control.shutdown(vmId);
+        if (result.success) {
+          if (result.forced) {
+            showPowerState('⏻', '已强制关机', result.timeout ? '虚拟机未响应关机指令,已强制停止' : '虚拟机已强制停止');
+          } else {
+            showPowerState('⏻', '已关机', '虚拟机已安全关闭');
+          }
+        } else {
+          showPowerState('⚠️', '关机失败', result.error || '请尝试强制停止');
+        }
+      }
+    };
+
+    document.getElementById('btnStop').onclick = async () => {
+      if (confirm('强制停止可能导致数据丢失,确定?')) {
+        showPowerState('⛔', '正在停止...', '正在强制停止虚拟机进程');
+        stopStatsPolling();
+        updateConnState('正在停止');
+        await window.vmApi.control.stop(vmId);
+        showPowerState('⛔', '已停止', '虚拟机已强制停止');
+      }
+    };
+
+    document.getElementById('btnFullscreen').onclick = () => {
+      if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen();
+      } else if (document.documentElement.webkitRequestFullscreen) {
+        document.documentElement.webkitRequestFullscreen();
+      }
+    };
+
+    document.getElementById('btnScale').onclick = () => {
+      scaleMode = !scaleMode;
+      if (rfb) rfb.scaleViewport = scaleMode;
+      document.getElementById('btnScale').classList.toggle('active', scaleMode);
+    };
+
+    document.getElementById('btnCad').onclick = () => {
+      if (rfb) rfb.sendCtrlAltDel();
+    };
+
+    document.getElementById('btnClipboard').onclick = toggleClipboard;
+    document.getElementById('btnClipClose').onclick = toggleClipboard;
+    document.getElementById('btnClipSend').onclick = sendClipboard;
+    document.getElementById('btnScreenshot').onclick = takeScreenshot;
+    document.getElementById('btnHelp').onclick = toggleHelp;
+    document.getElementById('btnHelpClose').onclick = toggleHelp;
+    document.getElementById('btnMonitor').onclick = toggleMonitorPanel;
+    document.getElementById('btnMonitorPanelClose').onclick = toggleMonitorPanel;
+    document.getElementById('btnMonitorClear').onclick = () => {
+      document.getElementById('monitorPanelOutput').innerHTML = '';
+    };
+    document.getElementById('btnMonitorSend').onclick = () => {
+      const input = document.getElementById('monitorPanelInput');
+      sendMonitorPanelCommand(input.value);
+      input.value = '';
+    };
+    document.getElementById('monitorPanelInput').onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        sendMonitorPanelCommand(e.target.value);
+        e.target.value = '';
+      }
+    };
+
+    // ============================================================
+    // 键盘快捷键
+    // ============================================================
+    document.addEventListener('keydown', (e) => {
+      // 忽略输入框中的按键
+      if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+
+      if (e.key === 'F11') { e.preventDefault(); document.getElementById('btnFullscreen').click(); }
+      else if (e.key === 's' || e.key === 'S') { if (!e.ctrlKey) { e.preventDefault(); document.getElementById('btnScale').click(); } }
+      else if (e.key === 'p' || e.key === 'P') { e.preventDefault(); document.getElementById('btnPause').click(); }
+      else if (e.key === 'c' || e.key === 'C') { e.preventDefault(); toggleClipboard(); }
+      else if (e.key === 'm' || e.key === 'M') { e.preventDefault(); toggleMonitorPanel(); }
+      else if (e.key === '?') { e.preventDefault(); toggleHelp(); }
+      else if (e.key === 'Escape') {
+        const help = document.getElementById('helpOverlay');
+        const clip = document.getElementById('clipboardPanel');
+        const monitor = document.getElementById('monitorPanel');
+        if (help.classList.contains('visible')) { help.classList.remove('visible'); return; }
+        if (clip.classList.contains('visible')) { clip.classList.remove('visible'); return; }
+        if (monitor.classList.contains('visible')) { monitor.classList.remove('visible'); return; }
+      }
+      else if (e.ctrlKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); takeScreenshot(); }
+      else if (e.key === 'Delete' && e.ctrlKey && e.altKey) { e.preventDefault(); if (rfb) rfb.sendCtrlAltDel(); }
+    });
+
+    // 初始化缩放按钮状态
+    document.getElementById('btnScale').classList.add('active');
+
+    // 等待主进程注入 noVNC 代码后再开始连接
+    let novncReady = false;
+
+    window.vmApi.onNovncReady(() => {
+      novncReady = true;
+      // noVNC 已注入,window.RFB 可用,开始连接
+      connect();
+    });
+
+    window.vmApi.onNovncError((errMsg) => {
+      showError('noVNC 注入失败', errMsg || '主进程注入 noVNC 代码时发生错误');
+    });
+
+    // 超时保护:如果 10 秒内未收到 ready 信号,显示错误
+    setTimeout(() => {
+      if (!novncReady && !window.RFB) {
+        showError('连接超时', '等待 noVNC 加载超时,请重启应用或检查 vendor/novnc.js 文件');
+      }
+    }, 10000);
+
+    // ============================================================
+    // 电源事件监听(来自主进程的关机/停止/重启通知)
+    // ============================================================
+    window.vmApi.onPowerOff((info) => {
+      stopStatsPolling();
+      if (info && info.forced) {
+        showPowerState('⏻', '已关机', info.timeout ? '虚拟机未响应,已强制停止' : '虚拟机已强制停止');
+      } else {
+        showPowerState('⏻', '已关机', '虚拟机已安全关闭');
+      }
+      updateConnState('已关机');
+      // 断开 VNC 连接
+      if (rfb) { try { rfb.disconnect(); } catch (e) { /* */ } rfb = null; }
+    });
+
+    window.vmApi.onReset(() => {
+      showPowerState('🔄', '正在重启...', '虚拟机正在重启,请稍候');
+      // system_reset 是同一 QEMU 进程, VNC 连接不会真断, 只是屏幕黑屏
+      // 不主动 disconnect — 让 noVNC 保持连接等待新 frame
+      // 5 秒后清除覆盖层, noVNC 会自动收到新 frame
+      setTimeout(() => {
+        const overlay = document.querySelector('.power-overlay');
+        if (overlay) overlay.remove();
+      }, 5000);
+    });
+  </script>
+</body>
+</html>

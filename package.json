@@ -1,0 +1,81 @@
+{
+    "name":  "utm-windows",
+    "version":  "1.1.3",
+    "description":  "UTM for Windows - 基于 QEMU 的虚拟机管理器 (Electron 实现)",
+    "main":  "src/main/main.js",
+    "scripts":  {
+                    "start":  "npx electron .",
+                    "dev":  "npx electron . --dev",
+                    "build:novnc":  "esbuild --bundle --format=esm --outfile=src/renderer/vendor/novnc.js --minify node_modules/@novnc/novnc/core/rfb.js",
+                    "pack":  "electron-builder --dir",
+                    "dist":  "electron-builder",
+                    "dist:win":  "electron-builder --win --x64"
+                },
+    "keywords":  [
+                     "utm",
+                     "qemu",
+                     "virtual-machine",
+                     "windows"
+                 ],
+    "author":  "UTM-Windows Port",
+    "license":  "Apache-2.0",
+    "devDependencies":  {
+                            "electron":  "^30.0.0",
+                            "electron-builder":  "^24.13.3",
+                            "esbuild":  "^0.28.1"
+                        },
+    "build":  {
+                  "appId":  "app.utm.windows",
+                  "productName":  "UTM",
+                  "copyright":  "Copyright © 2026 UTM-Windows",
+                  "directories":  {
+                                      "output":  "build-new",
+                                      "buildResources":  "resources"
+                                  },
+                  "files":  [
+                                "src/main/**/*",
+                                "src/renderer/**/*",
+                                "src/qemu/**/*",
+                                "package.json",
+                                "!**/.gitkeep",
+                                "!**/*.map",
+                                "!**/*.md"
+                            ],
+                  "asar":  true,
+                  "asarUnpack":  [
+
+                                 ],
+                  "extraResources":  [
+
+                                     ],
+                  "win":  {
+                              "target":  [
+                                             {
+                                                 "target":  "nsis",
+                                                 "arch":  [
+                                                              "x64"
+                                                          ]
+                                             }
+                                         ],
+                              "icon":  "resources/icon.ico",
+                              "publisherName":  "UTM-Windows",
+                              "verifyUpdateCodeSignature":  false
+                          },
+                  "nsis":  {
+                               "oneClick":  false,
+                               "perMachine":  false,
+                               "allowToChangeInstallationDirectory":  true,
+                               "createDesktopShortcut":  true,
+                               "createStartMenuShortcut":  true,
+                               "shortcutName":  "UTM",
+                               "installerIcon":  "resources/icon.ico",
+                               "uninstallerIcon":  "resources/icon.ico",
+                               "installerHeaderIcon":  "resources/icon.ico",
+                               "deleteAppDataOnUninstall":  false
+                           }
+              },
+    "dependencies":  {
+                         "@novnc/novnc":  "^1.7.0",
+                         "ws":  "^8.21.1"
+                     }
+}

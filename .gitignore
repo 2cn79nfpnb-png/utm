@@ -1,0 +1,6 @@
+node_modules/
+userdata/
+build/
+dist/
+*.log
+src/qemu/*.exe

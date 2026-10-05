@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>UTM</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+</head>
+<body>
+  <!-- 顶部标题栏(macOS 风格交通灯 + 自定义拖拽区) -->
+  <header class="titlebar">
+    <div class="traffic-lights">
+      <button class="tb-btn tb-close" id="btnClose" title="关闭"></button>
+      <button class="tb-btn tb-min" id="btnMin" title="最小化"></button>
+      <button class="tb-btn tb-max" id="btnMax" title="最大化"></button>
+    </div>
+    <div class="titlebar-drag">
+      <span class="titlebar-logo">UTM</span>
+    </div>
+    <div style="width:72px;flex-shrink:0"></div>
+  </header>
+
+  <!-- 工具栏 -->
+  <div class="toolbar">
+    <div class="toolbar-group">
+      <button class="btn btn-primary" id="btnNew" title="新建虚拟机 (Ctrl+N)">
+        <span class="icon">+</span> 新建虚拟机
+      </button>
+      <button class="btn" id="btnImport" title="导入虚拟机 (Ctrl+I)">
+        <span class="icon">📥</span> 导入
+      </button>
+    </div>
+    <div class="toolbar-divider"></div>
+    <div class="toolbar-group">
+      <button class="btn" id="btnRefresh" title="刷新列表 (F5)">
+        <span class="icon">🔄</span> 刷新
+      </button>
+      <button class="btn" id="btnBatch" title="批量选择 (Ctrl+B)">
+        <span class="icon">☑</span> 批量
+      </button>
+    </div>
+    <div class="toolbar-divider"></div>
+    <div class="search-box">
+      <input type="text" id="searchInput" placeholder="搜索虚拟机..." />
+    </div>
+    <div class="sort-box">
+      <select id="sortSelect" title="排序方式">
+        <option value="updated">最近修改</option>
+        <option value="name">名称</option>
+        <option value="created">创建时间</option>
+        <option value="memory">内存大小</option>
+      </select>
+      <button class="btn btn-icon" id="btnSortOrder" title="切换升序/降序">↓</button>
+    </div>
+    <div class="spacer"></div>
+    <div class="qemu-status" id="qemuStatus">
+      <span class="dot"></span> <span class="text">检查 QEMU 中...</span>
+    </div>
+  </div>
+
+  <!-- 批量操作栏 -->
+  <div class="batch-bar" id="batchBar">
+    <span class="batch-info">已选择 <strong id="batchCount">0</strong> 个虚拟机</span>
+    <button class="btn btn-primary" id="btnBatchStart" title="启动选中">▶ 全部启动</button>
+    <button class="btn btn-danger" id="btnBatchStop" title="停止选中">⏹ 全部停止</button>
+    <button class="btn btn-danger" id="btnBatchDelete" title="删除选中">🗑 删除</button>
+    <button class="btn" id="btnBatchCancel">取消</button>
+  </div>
+
+  <!-- 主内容区(三栏布局:侧边栏 + VM列表 + 属性面板) -->
+  <main class="main">
+    <!-- 左侧侧边栏 -->
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-title">分类</div>
+        <button class="sidebar-item active" data-filter="all">
+          <span class="icon">☰</span> 全部
+          <span class="badge" id="badgeAll">0</span>
+        </button>
+        <button class="sidebar-item" data-filter="running">
+          <span class="icon running-dot">●</span> 运行中
+          <span class="badge badge-accent" id="badgeRunning">0</span>
+        </button>
+        <button class="sidebar-item" data-filter="windows">
+          <span class="icon">⊞</span> Windows
+        </button>
+        <button class="sidebar-item" data-filter="linux">
+          <span class="icon">🐧</span> Linux
+        </button>
+        <button class="sidebar-item" data-filter="other">
+          <span class="icon">□</span> 其他系统
+        </button>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-title">CPU 架构</div>
+        <button class="sidebar-item" data-filter="arch-x86">
+          <span class="icon arch-icon arch-x86">x86</span> x86 架构
+          <span class="badge" id="badgeX86">0</span>
+        </button>
+        <button class="sidebar-item" data-filter="arch-arm">
+          <span class="icon arch-icon arch-arm">ARM</span> ARM 架构
+          <span class="badge" id="badgeArm">0</span>
+        </button>
+        <button class="sidebar-item" data-filter="arch-riscv">
+          <span class="icon arch-icon arch-riscv">RV</span> RISC-V
+          <span class="badge" id="badgeRiscv">0</span>
+        </button>
+        <button class="sidebar-item" data-filter="arch-ppc">
+          <span class="icon arch-icon arch-ppc">PPC</span> PowerPC
+          <span class="badge" id="badgePpc">0</span>
+        </button>
+        <button class="sidebar-item" data-filter="arch-mips">
+          <span class="icon arch-icon arch-mips">MIPS</span> MIPS
+          <span class="badge" id="badgeMips">0</span>
+        </button>
+        <button class="sidebar-item" data-filter="arch-other">
+          <span class="icon arch-icon arch-other">···</span> 其他架构
+          <span class="badge" id="badgeArchOther">0</span>
+        </button>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-title">统计</div>
+        <div class="sidebar-stats" id="sidebarStats">
+          <div class="stat-row"><span>总数</span><span id="statTotal">0</span></div>
+          <div class="stat-row"><span>运行中</span><span id="statRunning" class="running-count">0</span></div>
+          <div class="stat-row"><span>磁盘占用</span><span id="statDisk">-</span></div>
+        </div>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">快捷操作</div>
+        <button class="sidebar-item" id="sbDownloadQemu">
+          <span class="icon">⬇</span> 下载 QEMU
+        </button>
+        <button class="sidebar-item" id="sbOpenDataDir">
+          <span class="icon">📁</span> 数据目录
+        </button>
+        <button class="sidebar-item" id="sbShortcuts">
+          <span class="icon">⌨</span> 快捷键
+        </button>
+        <button class="sidebar-item" id="sbSettings">
+          <span class="icon">⚙</span> 设置
+        </button>
+        <button class="sidebar-item" id="sbAbout">
+          <span class="icon">ℹ</span> 关于
+        </button>
+        <button class="sidebar-item" id="sbLogs">
+          <span class="icon">📋</span> 日志
+        </button>
+      </div>
+    </aside>
+
+    <!-- 中间主区域:VM 卡片网格 -->
+    <section class="content">
+      <div class="vm-grid" id="vmGrid">
+        <!-- VM 卡片由 JS 动态生成 -->
+        <div class="empty-state" id="emptyState">
+          <div class="empty-icon">🖥️</div>
+          <div class="empty-title">还没有虚拟机</div>
+          <div class="empty-desc">点击上方"新建虚拟机"按钮创建你的第一个虚拟机<br>支持 x86、ARM、RISC-V、PowerPC、MIPS 等 16+ 种 CPU 架构</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右侧属性配置面板(选中 VM 时显示) -->
+    <aside class="properties-panel" id="propertiesPanel" style="display:none">
+      <div class="properties-header">
+        <span class="properties-title" id="propsVmName">虚拟机属性</span>
+        <button class="btn btn-icon" id="btnPropsClose" title="关闭面板">✕</button>
+      </div>
+      <div class="properties-tabs">
+        <button class="properties-tab active" data-tab="hardware">硬件配置</button>
+        <button class="properties-tab" data-tab="boot">启动命令</button>
+        <button class="properties-tab" data-tab="snapshots">快照管理</button>
+      </div>
+      <div class="properties-content" id="propertiesContent">
+        <!-- 内容由 JS 动态生成 -->
+      </div>
+    </aside>
+  </main>
+
+  <!-- 状态栏 -->
+  <footer class="statusbar">
+    <span id="statusText">就绪</span>
+    <span class="statusbar-spacer"></span>
+    <span id="statusInfo"></span>
+  </footer>
+
+  <!-- 右键菜单 -->
+  <div class="context-menu" id="contextMenu" style="display:none">
+    <button data-action="start">▶ 启动</button>
+    <button data-action="shutdown">⏻ 优雅关机</button>
+    <button data-action="reset">🔄 重启</button>
+    <button data-action="stop">⛔ 强制停止</button>
+    <div class="sep"></div>
+    <button data-action="edit">✎ 编辑</button>
+    <button data-action="clone">⧉ 克隆</button>
+    <button data-action="export">📦 导出</button>
+    <button data-action="snapshots">📸 快照</button>
+    <button data-action="monitor">🖥 监视器</button>
+    <button data-action="folder">📁 打开目录</button>
+    <button data-action="diagnostics">🔧 诊断</button>
+    <div class="sep"></div>
+    <button data-action="delete" class="danger">🗑 删除</button>
+  </div>
+
+  <!-- 模态框容器(向导/编辑/快照) -->
+  <div class="modal-overlay" id="modalOverlay" style="display:none">
+    <div class="modal" id="modalContainer">
+      <!-- 内容由 JS 注入 -->
+    </div>
+  </div>
+
+  <!-- QEMU 监视器控制台 -->
+  <div class="monitor-console" id="monitorConsole">
+    <div class="monitor-header">
+      <span>🖥 QEMU 监视器 - <span id="monitorVmName">-</span></span>
+      <button class="btn btn-icon" id="monitorClose" style="height:24px;width:24px">✕</button>
+    </div>
+    <div class="monitor-output" id="monitorOutput"></div>
+    <div class="monitor-quick-cmds">
+      <button data-cmd="info status">info status</button>
+      <button data-cmd="info block">info block</button>
+      <button data-cmd="info cpus">info cpus</button>
+      <button data-cmd="info pci">info pci</button>
+      <button data-cmd="info usb">info usb</button>
+      <button data-cmd="info network">info network</button>
+      <button data-cmd="info memory">info memory</button>
+      <button data-cmd="info snapshots">info snapshots</button>
+    </div>
+    <div class="monitor-input-row">
+      <input type="text" id="monitorInput" placeholder="输入监视器命令..." autofocus>
+      <button class="btn btn-primary" id="monitorSend">发送</button>
+    </div>
+  </div>
+
+  <!-- Toast 提示 -->
+  <div class="toast" id="toast" style="display:none"></div>
+
+  <script src="../components/wizard.js"></script>
+  <script src="../components/vm-card.js"></script>
+  <script src="../components/snapshot.js"></script>
+  <script src="../assets/app.js"></script>
+</body>
+</html>
